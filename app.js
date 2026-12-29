@@ -337,7 +337,7 @@ function populateAllSelects() {
     const ledgerSel = document.getElementById('ledgerAccount');
     if (ledgerSel) {
         const cur = ledgerSel.value;
-        ledgerSel.innerHTML = '<option value="">すべて</option>';
+        ledgerSel.innerHTML = '<option value="">科目を選択</option>';
         const allAccts = [...store.accounts].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
         for (const acct of allAccts) {
             const opt = document.createElement('option');
@@ -646,9 +646,49 @@ function renderLedger() {
     const empty = document.getElementById('ledgerEmpty');
     if (!content || !empty) return;
     content.innerHTML = '';
-    const accountsToShow = selectedId
-        ? store.accounts.filter(a => String(a.id) === String(selectedId))
-        : [...store.accounts].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+    // 科目未選択時は全科目の明細を描画せず、科目一覧と残高だけを表示する。
+    // 全明細を一度に描画するとスマホのブラウザがメモリ不足で再読み込みするため。
+    if (!selectedId) {
+        const sorted = [...store.accounts].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+        const rows = [];
+        for (const acct of sorted) {
+            let count = 0;
+            for (const j of store.journals) {
+                for (const d of j.debits) if (String(d.accountId) === String(acct.id)) count++;
+                for (const c of j.credits) if (String(c.accountId) === String(acct.id)) count++;
+            }
+            if (count === 0) continue;
+            const bal = store.getBalance(acct.id);
+            rows.push(`<tr class="ledger-summary-row" data-account-id="${acct.id}" style="cursor:pointer;">
+                <td>${acct.id} ${acct.name}</td>
+                <td><span class="ledger-account-type ${TYPE_CSS[acct.type]}">${TYPE_LABELS[acct.type]}</span></td>
+                <td class="col-amount">${count}件</td>
+                <td class="col-amount${bal < 0 ? ' negative-balance' : ''}">${bal < 0 ? '△' + formatCurrency(bal) : formatCurrency(bal)}</td>
+            </tr>`);
+        }
+        if (rows.length === 0) {
+            empty.classList.remove('hidden');
+            empty.querySelector('p').textContent = '取引データがありません';
+            return;
+        }
+        empty.classList.add('hidden');
+        content.innerHTML = `
+            <p class="section-desc">科目をタップすると明細を表示します</p>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>勘定科目</th><th>区分</th><th class="col-amount">件数</th><th class="col-amount">残高</th></tr></thead>
+                    <tbody>${rows.join('')}</tbody>
+                </table>
+            </div>`;
+        content.querySelectorAll('.ledger-summary-row').forEach(row => {
+            row.addEventListener('click', () => {
+                ledgerAccountEl.value = row.dataset.accountId;
+                renderLedger();
+            });
+        });
+        return;
+    }
+    const accountsToShow = store.accounts.filter(a => String(a.id) === String(selectedId));
 
     const relevantAccounts = accountsToShow.filter(acct => {
         return store.journals.some(j =>
@@ -667,30 +707,30 @@ function renderLedger() {
         block.className = 'ledger-account-block';
         const isDebitNormal = acct.type === 'asset' || acct.type === 'expense';
         let runningBalance = 0;
-        let rows = '';
+        const rowList = [];
         for (const j of store.journals) {
             for (const d of j.debits) {
                 if (String(d.accountId) === String(acct.id)) {
                     runningBalance += isDebitNormal ? d.amount : -d.amount;
-                    rows += `<tr>
+                    rowList.push(`<tr>
                         <td>${formatDate(j.date)}</td>
                         <td>${j.description}</td>
                         <td class="col-amount">${formatCurrency(d.amount)}</td>
                         <td class="col-amount"></td>
                         <td class="col-amount${runningBalance < 0 ? ' negative-balance' : ''}">${runningBalance < 0 ? '△' + formatCurrency(runningBalance) : formatCurrency(runningBalance)}</td>
-                    </tr>`;
+                    </tr>`);
                 }
             }
             for (const c of j.credits) {
                 if (String(c.accountId) === String(acct.id)) {
                     runningBalance += isDebitNormal ? -c.amount : c.amount;
-                    rows += `<tr>
+                    rowList.push(`<tr>
                         <td>${formatDate(j.date)}</td>
                         <td>${j.description}</td>
                         <td class="col-amount"></td>
                         <td class="col-amount">${formatCurrency(c.amount)}</td>
                         <td class="col-amount${runningBalance < 0 ? ' negative-balance' : ''}">${runningBalance < 0 ? '△' + formatCurrency(runningBalance) : formatCurrency(runningBalance)}</td>
-                    </tr>`;
+                    </tr>`);
                 }
             }
         }
@@ -702,6 +742,7 @@ function renderLedger() {
                     <span class="ledger-balance${runningBalance < 0 ? ' negative-balance' : ''}">残高: ${runningBalance < 0 ? '△' + formatCurrency(runningBalance) : formatCurrency(runningBalance)}</span>
                 </div>
             </div>
+            ${rowList.length > 200 ? `<p class="section-desc">明細が多いため直近200件を表示しています（全${rowList.length}件）</p>` : ''}
             <div class="table-wrap">
                 <table class="data-table">
                     <thead><tr>
@@ -711,7 +752,7 @@ function renderLedger() {
                         <th class="col-amount">貸方</th>
                         <th class="col-amount">残高</th>
                     </tr></thead>
-                    <tbody>${rows}</tbody>
+                    <tbody>${rowList.slice(-200).join('')}</tbody>
                 </table>
             </div>
         `;
