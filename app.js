@@ -569,6 +569,8 @@ function renderJournal() {
     if (!tbody || !empty) return;
     tbody.innerHTML = '';
     if (entries.length === 0) {
+        const note = document.getElementById('journalCountNote');
+        if (note) note.textContent = '';
         empty.classList.remove('hidden');
         const wrap = document.querySelector('#journal .table-wrap');
         if (wrap) wrap.style.display = 'none';
@@ -577,7 +579,17 @@ function renderJournal() {
     empty.classList.add('hidden');
     const wrap = document.querySelector('#journal .table-wrap');
     if (wrap) wrap.style.display = '';
-    for (const entry of entries) {
+    // 全件を一度に描画するとスマホのブラウザがメモリ不足で再読み込みするため、
+    // 直近200件だけを表示する。過去分は日付・キーワードの絞り込みで確認できる。
+    const JOURNAL_DISPLAY_LIMIT = 200;
+    const displayEntries = entries.slice(-JOURNAL_DISPLAY_LIMIT);
+    const note = document.getElementById('journalCountNote');
+    if (note) {
+        note.textContent = entries.length > JOURNAL_DISPLAY_LIMIT
+            ? `全${entries.length}件中、直近${JOURNAL_DISPLAY_LIMIT}件を表示しています。過去分は日付やキーワードで絞り込んでください。`
+            : `${entries.length}件を表示しています。`;
+    }
+    for (const entry of displayEntries) {
         const maxRows = Math.max(entry.debits.length, entry.credits.length);
         for (let i = 0; i < maxRows; i++) {
             const tr = document.createElement('tr');
