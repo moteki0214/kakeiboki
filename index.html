@@ -464,6 +464,19 @@
                 </div>
                 <div id="accountListContent"></div>
             </div>
+
+            <!-- バックアップ -->
+            <div class="card glass-card">
+                <div class="account-list-header">
+                    <h3 class="account-form-title">バックアップ</h3>
+                    <div class="account-header-actions">
+                        <button class="btn btn-secondary btn-sm" id="exportBackupBtn">💾 バックアップを書き出す</button>
+                        <button class="btn btn-secondary btn-sm" id="importBackupBtn">♻️ バックアップから復元</button>
+                        <input type="file" id="importBackupFileInput" accept=".json,application/json" class="hidden">
+                    </div>
+                </div>
+                <p class="section-desc">勘定科目・仕訳・仕訳辞書をまとめてJSONファイルに書き出します。復元すると現在のデータはすべてファイルの内容に置き換わります。</p>
+            </div>
         </section>
 
         <!-- ===== 仕訳辞書管理 ===== -->
