@@ -1147,6 +1147,128 @@ if (importAccountsBtn && importFileInput) {
     });
 }
 
+// ===== バックアップ（JSON書き出し／復元） =====
+const BACKUP_FORMAT_VERSION = 1;
+
+function isValidBackupLines(lines) {
+    return Array.isArray(lines) && lines.length > 0 && lines.every(line =>
+        line && typeof line === 'object' &&
+        line.accountId !== undefined && String(line.accountId) !== '' &&
+        Number.isFinite(Number(line.amount)) && Number(line.amount) > 0
+    );
+}
+
+// 復元前にファイル全体を検証する。不正なら理由の文字列、正常なら null を返す。
+// 検証を通るまで現在のデータには一切触れない。
+function validateBackupData(data) {
+    if (!data || typeof data !== 'object') return 'ファイルの形式が正しくありません';
+    if (data.app !== 'kakeiboki') return 'カケイボキのバックアップファイルではありません';
+    if (data.formatVersion !== BACKUP_FORMAT_VERSION) return '対応していないバックアップ形式です';
+    if (!Array.isArray(data.accounts) || data.accounts.length === 0 ||
+        !Array.isArray(data.journals) || !Array.isArray(data.dictionaries)) {
+        return 'バックアップに必要なデータが含まれていません';
+    }
+    const accountIds = new Set();
+    for (const a of data.accounts) {
+        if (!a || a.id === undefined || String(a.id) === '' || typeof a.name !== 'string' || a.name === '' ||
+            !['asset', 'liability', 'equity', 'income', 'expense'].includes(a.type)) {
+            return '勘定科目のデータが不正です';
+        }
+        if (accountIds.has(String(a.id))) return '勘定科目IDが重複しています';
+        accountIds.add(String(a.id));
+    }
+    for (const j of data.journals) {
+        if (!j || typeof j.date !== 'string' || j.date === '' || typeof j.description !== 'string' ||
+            !isValidBackupLines(j.debits) || !isValidBackupLines(j.credits)) {
+            return '仕訳のデータが不正です';
+        }
+    }
+    for (const d of data.dictionaries) {
+        if (!d || typeof d.name !== 'string' || d.name === '' || typeof d.description !== 'string' ||
+            !isValidBackupLines(d.debits) || !isValidBackupLines(d.credits)) {
+            return '仕訳辞書のデータが不正です';
+        }
+    }
+    return null;
+}
+
+const exportBackupBtn = document.getElementById('exportBackupBtn');
+if (exportBackupBtn) {
+    exportBackupBtn.addEventListener('click', () => {
+        const backup = {
+            app: 'kakeiboki',
+            formatVersion: BACKUP_FORMAT_VERSION,
+            exportedAt: new Date().toISOString(),
+            accounts: store.accounts,
+            journals: store.journals,
+            dictionaries: store.dictionaries,
+            dictSortOrder: store.dictSortOrder
+        };
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const now = new Date();
+        const stamp = getTodayString().replace(/-/g, '') + '_' +
+            String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
+        a.href = url;
+        a.download = `kakeibo_backup_${stamp}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(`バックアップを書き出しました ✓（仕訳${store.journals.length}件・辞書${store.dictionaries.length}件）`);
+    });
+}
+
+const importBackupFileInput = document.getElementById('importBackupFileInput');
+const importBackupBtn = document.getElementById('importBackupBtn');
+if (importBackupBtn && importBackupFileInput) {
+    importBackupBtn.addEventListener('click', () => importBackupFileInput.click());
+    importBackupFileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            try {
+                const data = JSON.parse(event.target.result);
+                const error = validateBackupData(data);
+                if (error) {
+                    showToast(`復元できません: ${error}`, 'error');
+                    return;
+                }
+                const exportedDate = data.exportedAt ? new Date(data.exportedAt) : null;
+                const exportedAt = exportedDate && !isNaN(exportedDate) ? exportedDate.toLocaleString('ja-JP') : '不明';
+                const message =
+                    `バックアップから復元しますか？\n\n` +
+                    `書き出し日時: ${exportedAt}\n` +
+                    `復元後: 科目${data.accounts.length}件・仕訳${data.journals.length}件・辞書${data.dictionaries.length}件\n` +
+                    `現在: 科目${store.accounts.length}件・仕訳${store.journals.length}件・辞書${store.dictionaries.length}件\n\n` +
+                    `※ 現在のデータはすべて置き換わり、クラウドにも同期されます。` +
+                    `心配な場合は、先に現在のバックアップを書き出してください。`;
+                if (!confirm(message)) return;
+
+                store.accounts = data.accounts;
+                store.journals = data.journals;
+                store.journals.sort((x, y) => String(x.date).localeCompare(String(y.date)));
+                store.dictionaries = data.dictionaries;
+                if (['name_asc', 'name_desc', 'date_desc', 'date_asc'].includes(data.dictSortOrder)) {
+                    store.dictSortOrder = data.dictSortOrder;
+                    const sortSelect = document.getElementById('dictSortSelect');
+                    if (sortSelect) sortSelect.value = store.dictSortOrder;
+                }
+                store.save();
+                populateAllSelects();
+                populateDictionarySelect();
+                renderAccounts();
+                showToast(`バックアップから復元しました ✓（仕訳${store.journals.length}件・辞書${store.dictionaries.length}件）`);
+            } catch (err) {
+                showToast('バックアップファイルの読み込みに失敗しました', 'error');
+            } finally {
+                importBackupFileInput.value = '';
+            }
+        };
+        reader.readAsText(file, 'utf-8');
+    });
+}
+
 // ===== 仕訳辞書 =====
 function populateDictionarySelect() {
     const sel = document.getElementById('dictionarySelect');
