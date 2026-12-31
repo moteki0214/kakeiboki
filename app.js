@@ -657,6 +657,8 @@ function renderLedger() {
     const content = document.getElementById('ledgerContent');
     const empty = document.getElementById('ledgerEmpty');
     if (!content || !empty) return;
+    const backBtn = document.getElementById('ledgerBackToListBtn');
+    if (backBtn) backBtn.classList.toggle('hidden', !selectedId);
     content.innerHTML = '';
     // 科目未選択時は全科目の明細を描画せず、科目一覧と残高だけを表示する。
     // 全明細を一度に描画するとスマホのブラウザがメモリ不足で再読み込みするため。
@@ -770,9 +772,25 @@ function renderLedger() {
         `;
         content.appendChild(block);
     }
+    // 明細が長くても下から一覧に戻れるよう、末尾にも戻るボタンを置く
+    const bottomBackBtn = document.createElement('button');
+    bottomBackBtn.className = 'btn btn-secondary btn-sm';
+    bottomBackBtn.textContent = '← 科目一覧に戻る';
+    bottomBackBtn.style.marginTop = 'var(--space-md)';
+    bottomBackBtn.addEventListener('click', backToLedgerList);
+    content.appendChild(bottomBackBtn);
+}
+function backToLedgerList() {
+    const ledgerAccountEl = document.getElementById('ledgerAccount');
+    if (ledgerAccountEl) ledgerAccountEl.value = '';
+    renderLedger();
+    const section = document.getElementById('ledger');
+    if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 const ledgerAccountSelect = document.getElementById('ledgerAccount');
 if (ledgerAccountSelect) ledgerAccountSelect.addEventListener('change', renderLedger);
+const ledgerBackToListBtn = document.getElementById('ledgerBackToListBtn');
+if (ledgerBackToListBtn) ledgerBackToListBtn.addEventListener('click', backToLedgerList);
 
 // ===== 貸借対照表 (流動/固定 分類対応) =====
 function renderBalanceSheet() {
